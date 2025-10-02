@@ -1,4 +1,4 @@
-from live_inspect.watch_cursor import WatchCursor
+# from live_inspect.watch_cursor import WatchCursor
 from contextlib import asynccontextmanager
 from fastmcp.utilities.types import Image
 from humancursor import SystemCursor
@@ -13,13 +13,14 @@ import pyperclip as pc
 import requests
 import asyncio
 import click
+from typing import List
 
 pg.FAILSAFE=False
 pg.PAUSE=1.0
 
 desktop=Desktop()
 cursor=SystemCursor()
-watch_cursor=WatchCursor()
+# watch_cursor=WatchCursor()
 windows_version=desktop.get_windows_version()
 default_language=desktop.get_default_language()
 
@@ -124,12 +125,14 @@ def type_tool(loc:list[int],text:str,clear:bool=False,press_enter:bool=False)->s
     x,y=loc[0],loc[1]
     pg.click(x=x, y=y)
     control=desktop.get_element_under_cursor()
-
-    if clear=='True':
+    if clear==True:
         pg.hotkey('ctrl','a')
         pg.press('backspace')
 
-    pg.typewrite(text.encode(encoding=desktop.encoding),interval=0.1)
+    if isinstance(text, bytes):
+      text = text.decode(desktop.encoding)
+
+    pg.typewrite(text,interval=0.1)
     
     if press_enter:
         pg.press('enter')
@@ -148,6 +151,8 @@ def resize_tool(size:list[int]=None,loc:list[int]=None)->str:
 
 @mcp.tool(name='Switch-Tool',description='Switch to a specific application window (e.g., "notepad", "calculator", "chrome", etc.) and bring to foreground.')
 def switch_tool(name: str) -> str:
+    desktop = Desktop() ## needed only when calling mcp funciton without fastmcp server
+    desktop.get_state()
     response,status=desktop.switch_app(name)
     return response
 
@@ -188,16 +193,55 @@ def scroll_tool(loc:list[int]=None,type:Literal['horizontal','vertical']='vertic
     return f'Scrolled {type} {direction} by {wheel_times} wheel times.'
 
 @mcp.tool(name='Drag-Tool',description='Drag and drop operation from source coordinates to destination coordinates. Useful for moving files, resizing windows, or drag-and-drop interactions.')
-def drag_tool(from_loc:list[int],to_loc:list[int])->str:
-    if len(from_loc) != 2:
-        raise ValueError("from_loc must be a list of exactly 2 integers [x, y]")
-    if len(to_loc) != 2:
-        raise ValueError("to_loc must be a list of exactly 2 integers [x, y]")
-    x1,y1=from_loc[0],from_loc[1]
-    x2,y2=to_loc[0],to_loc[1]
-    pg.drag(x1, y1, x2, y2, duration=0.5)
-    control=desktop.get_element_under_cursor()
-    return f'Dragged {control.Name} element with ControlType {control.ControlTypeName} from ({x1},{y1}) to ({x2},{y2}).'
+def drag_tool(from_loc: List[int], to_loc: List[int], *, speed: str = "normal") -> str:
+    """Drag using mouseDown → stepwise move → mouseUp. No pre-click (avoids double-click)."""
+    if len(from_loc) != 2 or len(to_loc) != 2:
+        raise ValueError("from_loc and to_loc must be [x, y]")
+    if not all(isinstance(v, int) for v in (from_loc + to_loc)):
+        raise TypeError("Coordinates must be integers")
+
+    x1, y1 = from_loc
+    x2, y2 = to_loc
+
+    profiles = {
+        "slow":   dict(step_px=8,  step_sleep=0.012, pre_sleep=0.08, hold_sleep=0.06),
+        "normal": dict(step_px=14, step_sleep=0.007, pre_sleep=0.05, hold_sleep=0.03),
+        "fast":   dict(step_px=22, step_sleep=0.004, pre_sleep=0.03, hold_sleep=0.02),
+    }
+    p = profiles.get(speed, profiles["normal"])
+
+    dx, dy = x2 - x1, y2 - y1
+    dist = max(abs(dx), abs(dy))
+    steps = max(12, min(150, dist // p["step_px"] if dist else 12))
+
+    # Disable PyAutoGUI's internal pacing; we control timing
+    _pause, _dur, _sleep = pg.PAUSE, getattr(pg, "MINIMUM_DURATION", 0), getattr(pg, "MINIMUM_SLEEP", 0)
+    pg.PAUSE = 0
+    if hasattr(pg, "MINIMUM_DURATION"): pg.MINIMUM_DURATION = 0
+    if hasattr(pg, "MINIMUM_SLEEP"):    pg.MINIMUM_SLEEP = 0
+    import time
+    try:
+        pg.moveTo(x1, y1, duration=0)
+        time.sleep(p["pre_sleep"])
+
+        pg.mouseDown(x=x1, y=y1, button="left")
+        time.sleep(p["hold_sleep"])
+
+        for i in range(1, steps + 1):
+            nx = x1 + int(dx * i / steps)
+            ny = y1 + int(dy * i / steps)
+            pg.moveTo(nx, ny, duration=0)
+            time.sleep(p["step_sleep"])
+
+        pg.moveTo(x2, y2, duration=0)  # snap
+        time.sleep(max(0.0, p["step_sleep"] - 0.002))
+        pg.mouseUp(button="left")
+
+        return f"Dragged from ({x1},{y1}) to ({x2},{y2}) speed='{speed}', steps={steps}."
+    finally:
+        pg.PAUSE = _pause
+        if hasattr(pg, "MINIMUM_DURATION"): pg.MINIMUM_DURATION = _dur
+        if hasattr(pg, "MINIMUM_SLEEP"):    pg.MINIMUM_SLEEP = _sleep
 
 @mcp.tool(name='Move-Tool',description='Move mouse cursor to specific coordinates without clicking. Useful for hovering over elements or positioning cursor before other actions.')
 def move_tool(to_loc:list[int])->str:

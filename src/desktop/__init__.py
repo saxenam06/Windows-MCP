@@ -154,7 +154,9 @@ class Desktop:
             return (f'{app_name.title()} restored from minimized state.',0)
         else:
             app=Application().connect(handle=app.handle)
-            app.window().set_focus()
+            # Find the main window (usually the one with title, not dialogs)
+            main_window = app.top_window()
+            main_window.set_focus()
             return (f'Switched to {app_name.title()} window.',0)
 
     def get_app_size(self,control:Control):
