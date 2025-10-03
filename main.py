@@ -1,7 +1,7 @@
 # from live_inspect.watch_cursor import WatchCursor
 from contextlib import asynccontextmanager
 from fastmcp.utilities.types import Image
-from humancursor import SystemCursor
+# from humancursor import SystemCursor
 from markdownify import markdownify
 from src.desktop import Desktop
 from textwrap import dedent
@@ -15,12 +15,14 @@ import asyncio
 import click
 from typing import List
 
+# cursor=SystemCursor()
+# watch_cursor=WatchCursor()
+
 pg.FAILSAFE=False
 pg.PAUSE=1.0
 
 desktop=Desktop()
-cursor=SystemCursor()
-# watch_cursor=WatchCursor()
+
 windows_version=desktop.get_windows_version()
 default_language=desktop.get_default_language()
 
@@ -29,17 +31,7 @@ Windows MCP server provides tools to interact directly with the {windows_version
 thus enabling to operate the desktop on the user's behalf.
 ''')
 
-@asynccontextmanager
-async def lifespan(app: FastMCP):
-    """Runs initialization code before the server starts and cleanup code after it shuts down."""
-    try:
-        watch_cursor.start()
-        await asyncio.sleep(1) # Simulate startup latency
-        yield
-    finally:
-        watch_cursor.stop()
-
-mcp=FastMCP(name='windows-mcp',instructions=instructions,lifespan=lifespan)
+mcp=FastMCP(name='windows-mcp',instructions=instructions)
 
 @mcp.tool(name='Launch-Tool', description='Launch an application from the Windows Start Menu by name (e.g., "notepad", "calculator", "chrome")')
 def launch_tool(name: str) -> str:
@@ -151,7 +143,6 @@ def resize_tool(size:list[int]=None,loc:list[int]=None)->str:
 
 @mcp.tool(name='Switch-Tool',description='Switch to a specific application window (e.g., "notepad", "calculator", "chrome", etc.) and bring to foreground.')
 def switch_tool(name: str) -> str:
-    desktop = Desktop() ## needed only when calling mcp funciton without fastmcp server
     desktop.get_state()
     response,status=desktop.switch_app(name)
     return response
