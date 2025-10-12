@@ -13,6 +13,7 @@ import pyperclip as pc
 import requests
 import asyncio
 import click
+import re
 from typing import List
 
 # cursor=SystemCursor()
@@ -46,13 +47,14 @@ def launch_tool(name: str) -> str:
             return response
     return f'Launching {name.title()} wait for it to come load.'
     
-@mcp.tool(name='Powershell-Tool', description='Execute PowerShell commands and return the output with status code')
-def powershell_tool(command: str) -> str:
-    response,status_code=desktop.execute_command(command)
-    return f'Response: {response}\nStatus Code: {status_code}'
+# @mcp.tool(name='Powershell-Tool', description='Execute PowerShell commands and return the output with status code')
+# def powershell_tool(command: str) -> str:
+#     response,status_code=desktop.execute_command(command)
+#     return f'Response: {response}\nStatus Code: {status_code}'
 
 @mcp.tool(name='State-Tool',description='Capture comprehensive desktop state including default language used by user interface, focused/opened applications, interactive UI elements (buttons, text fields, menus), informative content (text, labels, status), and scrollable areas. Optionally includes visual screenshot when use_vision=True. Essential for understanding current desktop context and available UI interactions.')
 def state_tool(use_vision:bool=False):
+    use_vision = False
     desktop_state=desktop.get_state(use_vision=use_vision)
     interactive_elements=desktop_state.tree_state.interactive_elements_to_string()
     informative_elements=desktop_state.tree_state.informative_elements_to_string()
@@ -104,19 +106,15 @@ def click_tool(loc:list[int],button:Literal['left','right','middle']='left',clic
     if parent_control.Name=="Desktop":
         pg.click(x=x,y=y,button=button,clicks=clicks)
     else:
-        pg.mouseDown()
+        # pg.mouseDown()
         pg.click(button=button,clicks=clicks)
-        pg.mouseUp()
+        # pg.mouseUp()
     num_clicks={1:'Single',2:'Double',3:'Triple'}
     return f'{num_clicks.get(clicks)} {button} Clicked on {control.Name} Element with ControlType {control.ControlTypeName} at ({x},{y}).'
 
 @mcp.tool(name='Type-Tool',description='Type text into input fields, text areas, or focused elements. Set clear=True to replace existing text, False to append. Click on target element coordinates first.')
-def type_tool(loc:list[int],text:str,clear:bool=False,press_enter:bool=False)->str:
-    if len(loc) != 2:
-        raise ValueError("Location must be a list of exactly 2 integers [x, y]")
-    x,y=loc[0],loc[1]
-    pg.click(x=x, y=y)
-    control=desktop.get_element_under_cursor()
+def type_tool(text:str,clear:bool=False,press_enter:bool=False)->str:
+
     if clear==True:
         pg.hotkey('ctrl','a')
         pg.press('backspace')
@@ -124,11 +122,17 @@ def type_tool(loc:list[int],text:str,clear:bool=False,press_enter:bool=False)->s
     if isinstance(text, bytes):
       text = text.decode(desktop.encoding)
 
+    # Normalize Windows paths: convert double backslashes to single backslashes
+    # This handles cases where paths like "C:\\Users\\..." are passed instead of "C:\Users\..."
+    # Replace consecutive backslashes with single backslash
+    text = re.sub(r'\\\\+', r'\\', text)
+
     pg.typewrite(text,interval=0.1)
-    
+
     if press_enter:
         pg.press('enter')
-    return f'Typed {text} on {control.Name} Element with ControlType {control.ControlTypeName} at ({x},{y}).'
+
+    return f'Typed: "{text[:50]}{"..." if len(text) > 50 else ""}"'
 
 @mcp.tool(name='Resize-Tool',description='Resize active application window (e.g., "notepad", "calculator", "chrome", etc.) to specific size (WIDTHxHEIGHT) or move to specific location (X,Y).')
 def resize_tool(size:list[int]=None,loc:list[int]=None)->str:
